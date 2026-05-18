@@ -1,0 +1,14 @@
+# Ignorar arquivos que não são necessários para o build Docker
+.git
+.gitignore
+.idea
+*.iml
+*.log
+target/
+!pom.xml
+!.mvn/
+
+# Ignorar arquivos do sistema Windows
+.DS_Store
+Thumbs.db
+desktop.ini

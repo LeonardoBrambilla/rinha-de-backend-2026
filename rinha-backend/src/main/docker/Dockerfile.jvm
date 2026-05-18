@@ -1,0 +1,51 @@
+# =================================================================
+# STAGE 1: BUILD - Compila a aplicação com Maven + Java 21
+# =================================================================
+FROM registry.access.redhat.com/ubi9/openjdk-21:1.20 AS build
+
+ENV LANGUAGE='en_US:en'
+WORKDIR /build
+
+# Instala Maven como root
+USER root
+RUN microdnf install -y maven && microdnf clean all
+
+# Garante que o usuário 1001 (padrão UBI) tenha permissão total no /build
+RUN chown -R 1001:0 /build && chmod -R 775 /build
+USER 1001
+
+# Copia apenas o pom.xml primeiro para cache de dependências
+COPY --chown=1001:0 pom.xml .
+COPY --chown=1001:0 .mvn/ .mvn/
+
+# Baixa dependências sem compilar (cache layer)
+RUN mvn dependency:go-offline -DskipTests -B || true
+
+# Copia o código fonte
+COPY --chown=1001:0 src ./src
+
+# Compila a aplicação no formato fast-jar
+RUN mvn clean package -DskipTests -Dquarkus.package.type=fast-jar -B
+
+# =================================================================
+# STAGE 2: RUNTIME - Executa a aplicação com Java 21 minimal
+# =================================================================
+FROM registry.access.redhat.com/ubi9/openjdk-21-runtime:1.20
+
+ENV LANGUAGE='en_US:en'
+WORKDIR /deployments
+
+# Copia a estrutura fast-jar do stage de build
+COPY --from=build --chown=185 /build/target/quarkus-app/lib/ /deployments/lib/
+COPY --from=build --chown=185 /build/target/quarkus-app/*.jar /deployments/
+COPY --from=build --chown=185 /build/target/quarkus-app/app/ /deployments/app/
+COPY --from=build --chown=185 /build/target/quarkus-app/quarkus/ /deployments/quarkus/
+
+EXPOSE 8080
+USER 185
+
+# Configurações do Quarkus
+ENV JAVA_OPTS_APPEND="-Dquarkus.http.host=0.0.0.0 -Djava.util.logging.manager=org.jboss.logmanager.LogManager"
+
+# Entry point direto (sem run-java.sh)
+ENTRYPOINT ["java", "-jar", "/deployments/quarkus-run.jar"]

@@ -1,0 +1,89 @@
+services:
+  lb:
+      image: nginx:alpine
+      ports:
+        - "9999:9999"
+      volumes:
+        - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      depends_on:
+        - app-1
+        - app-2
+      networks: [backend]
+      healthcheck:
+        test: ["CMD", "wget", "-q", "--spider", "http://localhost:9999/nginx-health"]
+        interval: 10s
+        timeout: 3s
+        retries: 3
+      restart: unless-stopped
+      deploy:
+        resources:
+          limits:
+            cpus: "0.05"
+            memory: "30MB"  # ← Reduzido de 40MB para 30MB
+
+  # ========================
+  # APP-1
+  # ========================
+  app-1:
+    build:
+      context: .
+      dockerfile: src/main/docker/Dockerfile.jvm
+    ports:
+      - "8081:8080"  # ← Mantido como você tinha
+    environment:
+      # ← Heap reduzido para caber no limite + overhead
+      - JAVA_OPTS=-Xms80m -Xmx100m -XX:+UseZGC -XX:ZCollectionInterval=5
+      - QUARKUS_LOG_LEVEL=WARN
+      - QUARKUS_LOG_CATEGORY_"org.leonardo"_LEVEL=INFO
+      - QUARKUS_DEVSERVICES_ENABLED=false
+      - QUARKUS_THREAD_POOL_CORE_SIZE=8
+      - QUARKUS_THREAD_POOL_MAX_SIZE=24
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 8080 || exit 1"]  # ← Mantido como você tinha
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 30s  # ← Aumentado para dar tempo do VP-Tree carregar
+    networks:
+      - backend
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.475"
+          memory: "160MB"  # ← Aumentado de 155MB para 160MB (heap 100MB + ~60MB overhead)
+
+  # ========================
+  # APP-2 (igual ao app-1)
+  # ========================
+  app-2:
+    build:
+      context: .
+      dockerfile: src/main/docker/Dockerfile.jvm
+    ports:
+      - "8082:8080"  # ← Mantido como você tinha
+    environment:
+      - JAVA_OPTS=-Xms80m -Xmx100m -XX:+UseZGC -XX:ZCollectionInterval=5
+      - QUARKUS_LOG_LEVEL=WARN
+      - QUARKUS_LOG_CATEGORY_"org.leonardo"_LEVEL=INFO
+      - QUARKUS_DEVSERVICES_ENABLED=false
+      - QUARKUS_THREAD_POOL_CORE_SIZE=8
+      - QUARKUS_THREAD_POOL_MAX_SIZE=24
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 8080 || exit 1"]  # ← Mantido como você tinha
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 30s  # ← Aumentado para dar tempo do VP-Tree carregar
+    networks:
+      - backend
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.475"
+          memory: "160MB"  # ← Aumentado de 155MB para 160MB
+
+networks:
+  backend:
+    driver: bridge
